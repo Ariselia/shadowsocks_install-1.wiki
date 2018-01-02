@@ -1,121 +1,128 @@
-# Enable CC 
-
----
-
 BBR 目的是要尽量跑满带宽, 并且尽量不要有排队的情况, 效果并不比速锐差
 
-Linux kernel 4.9+ 已支持 tcp_bbr 下面简单讲述基于KVM架构VPS如何开启
+Linux kernel 4.9+ 已支持 tcp_bbr 下面简单讲述基于KVM架构VPS如何开启  
 
-附:
-[OpenVZ 架构VPS开启BBR](https://www.91yun.org/archives/4996) （容易导致判定滥用ban机，慎用！)
+附:  
+[OpenVZ 架构VPS开启BBR](https://www.91yun.org/archives/4996)  （容易导致判定滥用ban机，慎用！)
 
 [Debian/Ubuntu TCP BBR 魔改版](https://moeclub.org/2017/06/24/278/)
 
----
+## Debian 8 / Ubuntu 14
 
-# Debian 8 / Ubuntu 14
+- 下载最新内核,最新内核查看[这里](http://kernel.ubuntu.com/~kernel-ppa/mainline)  
+```
+wget http://kernel.ubuntu.com/~kernel-ppa/mainline/v4.10.17/linux-image-4.10.17-041017-generic_4.10.17-041017.201705201051_amd64.deb
+```
 
-* 下载最新内核,最新内核查看[这里](http://kernel.ubuntu.com/~kernel-ppa/mainline)
+- 安装内核
+```
+dpkg -i linux-image-4.*.deb
+```
 
- `wget http://kernel.ubuntu.com/~kernel-ppa/mainline/v4.10.17/linux-image-4.10.17-041017-generic_4.10.17-041017.201705201051_amd64.deb`
-
-* 安装内核
-
-`dpkg -i linux-image-4.*.deb`
-
-* 删除旧内核(可选)
-
+-  删除旧内核(可选)
 ```
 dpkg -l | grep linux-image 
 apt-get purge 旧内核
 ```
 
-* 更新 grub 系统引导文件并重启
-
+- 更新 grub 系统引导文件并重启
 ```
 update-grub
 reboot
 ```
 
-# CentOS 6
+## CentOS 6
 
-
-* Install new Linux kernel
-
+- 下载更换内核  
+最新内核查看[这里](http://elrepo.org/linux/kernel/el6/x86_64/RPMS/)
 ```
 rpm --import https://www.elrepo.org/RPM-GPG-KEY-elrepo.org
 rpm -Uvh http://www.elrepo.org/elrepo-release-6-8.el6.elrepo.noarch.rpm
 yum --enablerepo=elrepo-kernel install kernel-ml -y
 ```
 
-* Check if new linux kernel is installed
-
+- 查看内核是否安装成功  
 ```
 rpm -qa | grep kernel
 ```
 
-* Remove old kernel (optional)
+- 删除旧内核(可选)  
+```
+rpm -ev 旧内核  
+```
 
-`rpm -ev linux-???`
-
-* Update grub configure file
-
+- 更新 grub 系统引导文件并重启
 ```
 sed -i 's:default=.*:default=0:g' /etc/grub.conf
 reboot
 ```
+<del>开不了机的打开 vps 后台控制面板的 vnc, 开机卡在 grub 引导, 只需要手动选择内核就可以了<del>
 
 安装完成后不要忘记修改 /boot/grub/menu.lst 和 /etc/grub.conf，将这两个文件中旧内核的启动项删除即可避免无法重启的问题。
 
----
+- 更新到最新版内核 
+```
+yum --enablerepo=elrepo-kernel update -y 
+reboot
+```
 
-# Enable BBR
+## CentOS 7
 
-开机后 `uname -r` 看看是不是内核 >= 4.9
+- 下载更换内核  
+最新内核查看[这里](http://elrepo.org/linux/kernel/el7/x86_64/RPMS/)
+```
+rpm --import https://www.elrepo.org/RPM-GPG-KEY-elrepo.org
+rpm -Uvh http://www.elrepo.org/elrepo-release-7.0-3.el7.elrepo.noarch.rpm
+yum --enablerepo=elrepo-kernel install kernel-ml -y
+```
+
+- 查看内核是否安装成功  
+```
+rpm -qa | grep kernel
+```
+
+- 删除旧内核(可选)  
+```
+rpm -ev 旧内核  
+```
+
+- 更新 grub 系统引导文件并重启
+```
+egrep ^menuentry /etc/grub2.cfg | cut -f 2 -d \'
+grub2-set-default 0  # default 0 表示第一个内核设置为默认运行, 选择最新内核就对了
+reboot
+```
+- 注意，某些服务商（如 [Digital Ocean](https://www.digitalocean.com/community/tutorials/how-to-update-a-digitalocean-server-s-kernel )）可能需要首先将 VPS 配置为可自定义内核，然后 grub2 的配置才会生效。
+
+重新启动后，如果会出现 "read-only file system" 的错误，root账户下执行 `mount -o remount rw /` 即可
+
+- 更新到最新版内核 
+
+方法同 CentOS 6
+
+## 开启bbr
+开机后 `uname -r` 看看是不是内核 >= 4.9  
 
 执行 `lsmod | grep bbr`，如果结果中没有 `tcp_bbr` 的话就先执行
-
 ```
 modprobe tcp_bbr
 echo "tcp_bbr" >> /etc/modules-load.d/modules.conf
 ```
 
-Then
-
+执行
 ```
 echo "net.core.default_qdisc=fq" >> /etc/sysctl.conf
 echo "net.ipv4.tcp_congestion_control=bbr" >> /etc/sysctl.conf
 ```
 
-* Save confs
+保存生效  
+`sysctl -p`  
 
-`sysctl -p`
-
-# Check
-
-执行
-
+执行  
 ```
 sysctl net.ipv4.tcp_available_congestion_control
 sysctl net.ipv4.tcp_congestion_control
 ```
+如果结果都有 `bbr`, 则证明你的内核已开启 bbr  
 
-如果结果都有 bbr, 则证明你的内核已开启 bbr
-
-执行 `lsmod | grep bbr`, 看到有 `tcp_bbr` 模块即说明 `bbr` 已启动
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+执行 `lsmod | grep bbr`, 看到有 tcp_bbr 模块即说明 bbr 已启动  
